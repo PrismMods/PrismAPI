@@ -62,7 +62,15 @@
   <ItemGroup>
     <_PrismUnityDlls Include="$(ManagedDir)/UnityEngine.dll;$(ManagedDir)/UnityEngine.*.dll" />
   </ItemGroup>
+  <!-- When Prism sits inside the mod's folder (e.g. a git submodule), the SDK's default
+       **/*.cs glob would also pick up Prism's sources, tests and examples. Drop them. -->
+  <PropertyGroup>
+    <_PrismRoot>$([System.IO.Path]::GetFullPath('$(PrismDir)..'))</_PrismRoot>
+    <_PrismModInsideRepo>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)').StartsWith('$(_PrismRoot)'))</_PrismModInsideRepo>
+  </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="$(_PrismRoot)/**/*.cs" Condition="'$(_PrismModInsideRepo)' != 'True'" />
+    <Compile Remove="$(PrismDir)**/*.cs" />
     <Compile Include="$(PrismDir)src/**/*.cs" Link="Prism/%(RecursiveDir)%(Filename)%(Extension)" />
     <Using Include="Prism" />
     <Using Include="UnityEngine" />
