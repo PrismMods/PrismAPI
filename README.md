@@ -185,7 +185,7 @@ On launch, players' copies download the update, and it applies on their next sta
 
 ## Example
 
-`examples/ComboCounter` is a full mod in about 60 lines:
+`examples/ComboCounter` (sources in `src/`) is a full mod in about 60 lines:
 
 - combo overlay with pop/shake animations
 - settings
