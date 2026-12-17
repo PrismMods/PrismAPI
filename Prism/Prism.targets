@@ -39,15 +39,34 @@
     <!-- Unity/Mono APIs trip a lot of .NET analyzer noise that is not useful for mods. -->
     <NoWarn>$(NoWarn);CS0436;CS1591;CS8632;NU1701</NoWarn>
     <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3277</MSBuildWarningsAsMessages>
-    <!-- true = copy the built mod into <game>/Mods/<ModId>/ after every build. -->
+    <!-- true = copy the built mod into the game after every build (see PrismPackage). -->
     <Install Condition="'$(Install)' == ''">true</Install>
   </PropertyGroup>
 
-  <!-- Find the game. Directory.Build.props / -p:GamePath=... wins; otherwise try common Steam paths. -->
+  <!--
+    Find the game. Order:
+      1. GamePath you set (csproj, Directory.Build.props, or -p:GamePath=...)
+      2. ADOFAI_PATH environment variable
+      3. Steam: reads Steam's libraryfolders.vdf, so games on other drives /
+         external volumes are found too (ADOFAI's Steam app id is 977950)
+      4. Steam's default library folder
+  -->
+  <PropertyGroup Condition="('$(GamePath)' == '' Or !Exists('$(GamePath)')) And '$(ADOFAI_PATH)' != '' And Exists('$(ADOFAI_PATH)')">
+    <GamePath>$(ADOFAI_PATH)</GamePath>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(GamePath)' == '' Or !Exists('$(GamePath)')">
-    <GamePath Condition="Exists('C:\Program Files (x86)\Steam\steamapps\common\A Dance of Fire and Ice')">C:\Program Files (x86)\Steam\steamapps\common\A Dance of Fire and Ice</GamePath>
-    <GamePath Condition="Exists('$(HOME)/Library/Application Support/Steam/steamapps/common/A Dance of Fire and Ice')">$(HOME)/Library/Application Support/Steam/steamapps/common/A Dance of Fire and Ice</GamePath>
-    <GamePath Condition="Exists('$(HOME)/.steam/steam/steamapps/common/A Dance of Fire and Ice')">$(HOME)/.steam/steam/steamapps/common/A Dance of Fire and Ice</GamePath>
+    <_PrismSteam Condition="'$(OS)' == 'Windows_NT'">$([MSBuild]::GetRegistryValueFromView('HKEY_CURRENT_USER\Software\Valve\Steam', 'SteamPath', null, RegistryView.Default))</_PrismSteam>
+    <_PrismSteam Condition="'$(_PrismSteam)' == '' And Exists('C:\Program Files (x86)\Steam')">C:\Program Files (x86)\Steam</_PrismSteam>
+    <_PrismSteam Condition="'$(_PrismSteam)' == '' And Exists('$(HOME)/Library/Application Support/Steam')">$(HOME)/Library/Application Support/Steam</_PrismSteam>
+    <_PrismSteam Condition="'$(_PrismSteam)' == '' And Exists('$(HOME)/.steam/steam')">$(HOME)/.steam/steam</_PrismSteam>
+    <_PrismSteam Condition="'$(_PrismSteam)' == '' And Exists('$(HOME)/.local/share/Steam')">$(HOME)/.local/share/Steam</_PrismSteam>
+    <_PrismVdf>$(_PrismSteam)/steamapps/libraryfolders.vdf</_PrismVdf>
+    <_PrismVdfText Condition="'$(_PrismSteam)' != '' And Exists('$(_PrismVdf)')">$([System.IO.File]::ReadAllText('$(_PrismVdf)'))</_PrismVdfText>
+    <!-- The library block whose "apps" list contains 977950. -->
+    <_PrismLibRegex>(?s)"path"\s*"([^"]*)"(?:(?!"path").)*?"977950"</_PrismLibRegex>
+    <_PrismLib Condition="'$(_PrismVdfText)' != '' And $([System.Text.RegularExpressions.Regex]::IsMatch('$(_PrismVdfText)', '$(_PrismLibRegex)'))">$([System.Text.RegularExpressions.Regex]::Match('$(_PrismVdfText)', '$(_PrismLibRegex)').Result('$1').Replace('\\', '\'))</_PrismLib>
+    <GamePath Condition="'$(_PrismLib)' != '' And Exists('$(_PrismLib)/steamapps/common/A Dance of Fire and Ice')">$(_PrismLib)/steamapps/common/A Dance of Fire and Ice</GamePath>
+    <GamePath Condition="('$(GamePath)' == '' Or !Exists('$(GamePath)')) And '$(_PrismSteam)' != '' And Exists('$(_PrismSteam)/steamapps/common/A Dance of Fire and Ice')">$(_PrismSteam)/steamapps/common/A Dance of Fire and Ice</GamePath>
   </PropertyGroup>
   <PropertyGroup>
     <ManagedDir Condition="Exists('$(GamePath)/A Dance of Fire and Ice_Data/Managed')">$(GamePath)/A Dance of Fire and Ice_Data/Managed</ManagedDir>
@@ -97,7 +116,8 @@
   </ItemGroup>
 
   <Target Name="PrismCheckGame" BeforeTargets="ResolveAssemblyReferences">
-    <Error Condition="'$(ManagedDir)' == ''" Text="Prism: can't find A Dance of Fire and Ice. Set &lt;GamePath&gt; in Directory.Build.props (folder that contains the game)." />
+    <Error Condition="'$(ManagedDir)' == ''" Text="Prism: can't find A Dance of Fire and Ice (looked in your Steam libraries). Set &lt;GamePath&gt; in the .csproj or Directory.Build.props, or the ADOFAI_PATH environment variable, to the folder that contains the game." />
+    <Message Importance="high" Text="Prism: game at $(GamePath)" />
   </Target>
 
   <!-- ModInfo constants: the one place the mod's identity lives at runtime. -->
@@ -132,8 +152,23 @@
     <Move SourceFiles="$(MSBuildProjectDirectory)/$(ModId).zip" DestinationFolder="$(MSBuildProjectDirectory)/dist" />
     <Message Importance="high" Text="Prism: packaged dist/$(ModId).zip" />
 
-    <MakeDir Condition="'$(Install)' == 'true'" Directories="$(GamePath)/Mods/$(ModId)" />
-    <Copy Condition="'$(Install)' == 'true'" SourceFiles="$(_PrismStage)/$(ModId).dll;$(_PrismStage)/Info.json" DestinationFolder="$(GamePath)/Mods/$(ModId)" />
-    <Message Condition="'$(Install)' == 'true'" Importance="high" Text="Prism: installed to $(GamePath)/Mods/$(ModId)" />
+    <!-- Auto-install into whichever loader the game has. UMM (incl. NeoUMM, which also
+         runs MelonLoader mods) wants Mods/<ModId>/ with Info.json; plain MelonLoader
+         wants Mods/<ModId>.dll. InstallDir overrides both. A locked DLL (game open on
+         Windows) only warns: close the game and build again. -->
+    <PropertyGroup Condition="'$(Install)' == 'true' And '$(InstallDir)' == ''">
+      <_PrismHasUmm Condition="Exists('$(GamePath)/UnityModManager') Or Exists('$(ManagedDir)/UnityModManager')">true</_PrismHasUmm>
+      <_PrismHasMelon Condition="Exists('$(GamePath)/MelonLoader')">true</_PrismHasMelon>
+      <InstallDir Condition="'$(_PrismHasUmm)' == 'true'">$(GamePath)/Mods/$(ModId)</InstallDir>
+      <InstallDir Condition="'$(InstallDir)' == '' And '$(_PrismHasMelon)' == 'true'">$(GamePath)/Mods</InstallDir>
+      <InstallDir Condition="'$(InstallDir)' == ''">$(GamePath)/Mods/$(ModId)</InstallDir>
+      <_PrismInstallFiles Condition="'$(_PrismHasUmm)' != 'true' And '$(_PrismHasMelon)' == 'true'">$(_PrismStage)/$(ModId).dll</_PrismInstallFiles>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(Install)' == 'true' And '$(_PrismInstallFiles)' == ''">
+      <_PrismInstallFiles>$(_PrismStage)/$(ModId).dll;$(_PrismStage)/Info.json</_PrismInstallFiles>
+    </PropertyGroup>
+    <MakeDir Condition="'$(Install)' == 'true'" Directories="$(InstallDir)" ContinueOnError="WarnAndContinue" />
+    <Copy Condition="'$(Install)' == 'true'" SourceFiles="$(_PrismInstallFiles)" DestinationFolder="$(InstallDir)" Retries="2" RetryDelayMilliseconds="500" ContinueOnError="WarnAndContinue" />
+    <Message Condition="'$(Install)' == 'true'" Importance="high" Text="Prism: installed to $(InstallDir)" />
   </Target>
 </Project>

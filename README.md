@@ -38,9 +38,16 @@ public class MyMod : Mod {
 `dotnet build` gives you:
 
 - `dist/MyMod.zip`, ready to share
-- an auto-install into `<game>/Mods/MyMod/`
+- an auto-install into your game (see below)
 
-Prism finds the game on its own. If it can't, copy `Directory.Build.example.props` to `Directory.Build.props` and set `<GamePath>`.
+Prism finds the game on its own by reading your Steam library list, so a game on another drive or an external volume works too. It also checks the `ADOFAI_PATH` environment variable. To force a path, set `<GamePath>` in the csproj or in `Directory.Build.props` (copy `Directory.Build.example.props`).
+
+Auto-install picks the folder for your loader:
+
+- **UnityModManager:** `Mods/MyMod/`, with `Info.json`
+- **MelonLoader:** `Mods/MyMod.dll`
+
+Set `<Install>false</Install>` to turn it off, or `<InstallDir>` to choose the folder yourself.
 
 **Installing a built mod:**
 
