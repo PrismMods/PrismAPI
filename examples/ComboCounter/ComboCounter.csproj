@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <ModId>ComboCounter</ModId>
+    <ModName>Combo Counter</ModName>
+    <Version>1.0.0</Version>
+    <Authors>koren</Authors>
+  </PropertyGroup>
+  <Import Project="../../Prism/Prism.targets" />
+</Project>

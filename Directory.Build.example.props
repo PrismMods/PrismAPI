@@ -1,0 +1,7 @@
+<Project>
+  <!-- Copy to Directory.Build.props and set your ADOFAI install folder.
+       Optional: Prism also auto-detects the default Steam locations. -->
+  <PropertyGroup>
+    <GamePath>C:\Program Files (x86)\Steam\steamapps\common\A Dance of Fire and Ice</GamePath>
+  </PropertyGroup>
+</Project>
